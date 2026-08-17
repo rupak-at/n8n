@@ -1,0 +1,171 @@
+{
+  "name": "Daily Gmail to Discord at 11:10 Nepal Time",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyDay",
+              "hour": 11,
+              "minute": 10
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "readStatus": "both"
+        },
+        "options": {
+          "downloadAttachments": true,
+          "dataPropertyAttachmentsPrefixName": "attachment_"
+        }
+      },
+      "id": "54ce058c-f0ea-4bb2-8965-43a59cbbd3c4",
+      "name": "Gmail at 11:10",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -520,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const mail = $json;\nconst headers = Array.isArray(mail.payload?.headers)\n  ? Object.fromEntries(mail.payload.headers.map((h) => [String(h.name).toLowerCase(), h.value]))\n  : {};\n\nconst from = mail.from || headers.from || 'Unknown sender';\nconst subject = mail.subject || headers.subject || '(no subject)';\nconst received = mail.date || headers.date || new Date(Number(mail.internalDate || Date.now())).toISOString();\nconst rawBody = mail.textPlain || mail.text || mail.snippet || mail.body || '(no text body)';\nconst body = String(rawBody).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();\nconst attachmentCount = Object.keys($binary || {}).length;\nconst prefix = `📧 **New Gmail message**\\n**From:** ${from}\\n**Subject:** ${subject}\\n**Received:** ${received}\\n**Attachments:** ${attachmentCount}\\n\\n`;\nconst room = Math.max(0, 1950 - prefix.length);\nconst clipped = body.length > room ? `${body.slice(0, Math.max(0, room - 18))}… [truncated]` : body;\n\nreturn {\n  json: { content: `${prefix}${clipped}` },\n  binary: $binary,\n};"
+      },
+      "id": "9a7db459-0139-438b-ac22-a98d78379b32",
+      "name": "Format Email Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -260,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DISCORD_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ content: $json.content, allowed_mentions: { parse: [] } }) }}",
+        "options": {}
+      },
+      "id": "75cfef17-d140-43f6-bcfb-3955541cbf47",
+      "name": "Send Email Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        20,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const output = [];\nfor (const item of $input.all()) {\n  for (const [key, file] of Object.entries(item.binary || {})) {\n    output.push({\n      json: {\n        caption: `📎 Attachment: ${file.fileName || key}`,\n        sourceField: key,\n      },\n      binary: { data: file },\n    });\n  }\n}\nreturn output;"
+      },
+      "id": "4ccab858-8b28-42bc-818b-b347d9d69658",
+      "name": "Split Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -260,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DISCORD_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "payload_json",
+              "value": "={{ JSON.stringify({ content: $json.caption, allowed_mentions: { parse: [] } }) }}"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "files[0]",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "id": "c1169ebf-150c-451e-8ba1-a7ed7471f6a6",
+      "name": "Send Attachment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        20,
+        200
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail at 11:10": {
+      "main": [
+        [
+          {
+            "node": "Format Email Summary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Email Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Email Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Attachments": {
+      "main": [
+        [
+          {
+            "node": "Send Attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kathmandu",
+    "saveManualExecutions": true
+  },
+  "versionId": "77be4233-a0af-4664-9bc5-a9bb0bd3b34a",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
